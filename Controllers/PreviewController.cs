@@ -32,7 +32,8 @@ public class PreviewController : ControllerBase
     /// <param name="layout">Dashboard (default), DaysInYear, or Quad: the four quadrants of the RLCD device (BMP).</param>
     /// <param name="sample">
     /// Empty: real data from Home Assistant.
-    /// calm, drone, missile, both, off, generator, scheduleoff, scheduleoff2, outage, nodata, lowbattery: sample data.
+    /// calm, drone, missile, both, off, generator, scheduleoff, scheduleoff2, outage, emergency, nosched, nodata, lowbattery:
+    /// sample data.
     /// </param>
     /// <param name="gray">Use 4 gray levels. Empty: use the configuration.</param>
     /// <param name="battery">Battery voltage of the device.</param>
@@ -124,6 +125,9 @@ public class PreviewController : ControllerBase
             // No power, but the schedule has power now: an outage out of the schedule.
             "outage" => new PowerStatus(false, false, 0, today.AddHours(now.Hour + 4), null, true),
             "nodata" => new PowerStatus(null, null, null, null, null, false),
+            // Emergency outages: no power and no schedule. Svitlo.live without a schedule for today.
+            "emergency" => new PowerStatus(false, false, 0, null, null, true, false, true),
+            "nosched" => new PowerStatus(true, true, 230, null, null, true, false),
             "both" => new PowerStatus(true, true, 228, today.AddDays(1).AddHours(6), today.AddDays(1).AddHours(9).AddMinutes(30), true),
             // Svitlo.live gives only one time: the next power off when the power is on.
             _ => new PowerStatus(true, true, 232, today.AddHours(now.Hour + 2), null, true)

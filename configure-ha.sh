@@ -53,40 +53,31 @@ if ! curl -fsS --max-time 10 -H "Authorization: Bearer $HA_TOKEN" "${HA_URL%/}/a
     exit 1
 fi
 
-if ! command -v python3 >/dev/null 2>&1; then
-    echo "python3 not found" >&2
+if ! command -v jq >/dev/null 2>&1; then
+    echo "jq not found: sudo apt install jq" >&2
     exit 1
 fi
 
 mkdir -p "$ROOT/data"
 
-# Give the values in the environment, not on the command line: then "ps" does not show the token.
-HA_URL="$HA_URL" HA_TOKEN="$HA_TOKEN" python3 - "$TARGET" <<'PYTHON'
-import json
-import os
-import sys
-
-target = sys.argv[1]
-local = {}
-if os.path.isfile(target):
-    with open(target, encoding='utf-8-sig') as f:
-        local = json.load(f)
-
-section = local.setdefault('HomeAssistant', {})
-section['Url'] = os.environ['HA_URL']
-section['Token'] = os.environ['HA_TOKEN']
-
-tmp = target + '.tmp'
-old_umask = os.umask(0o077)
-try:
-    with open(tmp, 'w', encoding='utf-8') as f:
-        json.dump(local, f, ensure_ascii=False, indent=2)
-        f.write('\n')
-finally:
-    os.umask(old_umask)
-os.chmod(tmp, 0o600)
-os.replace(tmp, target)
-PYTHON
+# Keep the other settings of the file. Give the values in the environment, not on the command line:
+# then "ps" does not show the token. Write a temporary file, then replace the old file.
+umask 077
+TMP="$TARGET.tmp"
+if [[ -f "$TARGET" ]]; then
+    SOURCE="$TARGET"
+else
+    SOURCE=/dev/null
+fi
+if ! HA_URL="$HA_URL" HA_TOKEN="$HA_TOKEN" jq -n \
+    '([inputs][0] // {}) | .HomeAssistant.Url = env.HA_URL | .HomeAssistant.Token = env.HA_TOKEN' \
+    "$SOURCE" > "$TMP"; then
+    rm -f "$TMP"
+    echo "Cannot read $TARGET: it is not JSON" >&2
+    exit 1
+fi
+chmod 600 "$TMP"
+mv "$TMP" "$TARGET"
 
 echo "==> Wrote $TARGET"
 

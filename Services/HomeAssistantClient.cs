@@ -20,12 +20,27 @@ public sealed class HomeAssistantOptions
 }
 
 /// <param name="Unit">The unit_of_measurement attribute, for example "h" or "min". Null if the entity has no unit.</param>
+/// <param name="Attributes">The attributes of the entity (a JSON object), or null.</param>
 public sealed record HaState(
     string EntityId,
     string State,
     DateTimeOffset? LastChanged,
     DateTimeOffset? LastReported,
-    string? Unit = null);
+    string? Unit = null,
+    JsonElement? Attributes = null)
+{
+    /// <summary>A text attribute, or null if the entity does not have it.</summary>
+    public string? Text(string name) =>
+        Attributes is { ValueKind: JsonValueKind.Object } a && a.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String
+            ? v.GetString()
+            : null;
+
+    /// <summary>The number of items of a list attribute, or null if the entity does not have it.</summary>
+    public int? Count(string name) =>
+        Attributes is { ValueKind: JsonValueKind.Object } a && a.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array
+            ? v.GetArrayLength()
+            : null;
+}
 
 /// <summary>
 /// Reads entity states from the Home Assistant REST API.
@@ -68,15 +83,16 @@ public sealed class HomeAssistantClient
         // HA changes last_reported on each report, also when the value is the same.
         var lastReported = ReadTime(root, "last_reported") ?? ReadTime(root, "last_updated") ?? lastChanged;
         string? unit = null;
-        if (root.TryGetProperty("attributes", out var attributes)
-            && attributes.ValueKind == JsonValueKind.Object
-            && attributes.TryGetProperty("unit_of_measurement", out var u)
-            && u.ValueKind == JsonValueKind.String)
+        JsonElement? attributes = null;
+        if (root.TryGetProperty("attributes", out var a) && a.ValueKind == JsonValueKind.Object)
         {
-            unit = u.GetString();
+            // Clone: the document is disposed after this method.
+            attributes = a.Clone();
+            if (a.TryGetProperty("unit_of_measurement", out var u) && u.ValueKind == JsonValueKind.String)
+                unit = u.GetString();
         }
 
-        return new HaState(entityId, state, lastChanged, lastReported, unit);
+        return new HaState(entityId, state, lastChanged, lastReported, unit, attributes);
     }
 
     /// <summary>

@@ -40,6 +40,31 @@ public sealed class DashboardOptions
     public string NextPowerOff { get; set; } = "";
     public string NextPowerOn { get; set; } = "";
 
+    // The schedule of Svitlo.live: a calendar with the attributes "queue", "now_status" and "today_48half".
+    // Empty: "calendar.<name>" for NextPowerOff "sensor.<name>_next_power_off".
+    public string PowerSchedule { get; set; } = "";
+
+    // The emergency outages of Svitlo.live (on/off). The schedules do not apply then, and Svitlo.live has none.
+    // Empty: "binary_sensor.<name>_emergency_outages" for NextPowerOff "sensor.<name>_next_power_off".
+    public string PowerEmergency { get; set; } = "";
+
+    public string PowerScheduleEntity => Entity(PowerSchedule, "calendar.{0}");
+
+    public string PowerEmergencyEntity => Entity(PowerEmergency, "binary_sensor.{0}_emergency_outages");
+
+    // The entity of the setting, else the entity of Svitlo.live with the name of NextPowerOff.
+    private string Entity(string setting, string format)
+    {
+        if (!string.IsNullOrWhiteSpace(setting))
+            return setting.Trim();
+        const string prefix = "sensor.", suffix = "_next_power_off";
+        var off = NextPowerOff.Trim();
+        return off.StartsWith(prefix, StringComparison.Ordinal) && off.EndsWith(suffix, StringComparison.Ordinal)
+            && off.Length > prefix.Length + suffix.Length
+            ? string.Format(System.Globalization.CultureInfo.InvariantCulture, format, off[prefix.Length..^suffix.Length])
+            : "";
+    }
+
     // WMO index of the meteo.gov.ua station for the forecast, for example 33345 (Kyiv). Empty: no forecast.
     public string ForecastStation { get; set; } = "";
 
@@ -80,13 +105,19 @@ public sealed record AlertStatus(bool Drone, bool Missile, DateTimeOffset? Since
 /// else from the UPS input voltage. Null if not known. The UPS cannot tell the source.
 /// </param>
 /// <param name="ScheduleKnown">True if Home Assistant returned the schedule entities.</param>
+/// <param name="HasSchedule">
+/// False if Svitlo.live has no schedule for today (an empty calendar). Null if not known: no calendar entity.
+/// </param>
+/// <param name="Emergency">True during emergency outages: then the schedules do not apply.</param>
 public sealed record PowerStatus(
     bool? DtekOn,
     bool? FlatPowered,
     double? Voltage,
     DateTimeOffset? NextOff,
     DateTimeOffset? NextOn,
-    bool ScheduleKnown);
+    bool ScheduleKnown,
+    bool? HasSchedule = null,
+    bool Emergency = false);
 
 public sealed record BatteryStatus(double Voltage, int Percent, bool Low);
 
@@ -157,6 +188,8 @@ public sealed class DashboardDataService
         var alert = ReadAlertAsync(options, ct);
         var nextOff = ReadStateAsync(options.NextPowerOff, ct);
         var nextOn = ReadStateAsync(options.NextPowerOn, ct);
+        var schedule = ReadStateAsync(options.PowerScheduleEntity, ct);
+        var emergency = ReadStateAsync(options.PowerEmergencyEntity, ct);
         var ups = ReadStateAsync(options.UpsStatus, ct);
         var roomTemperature = ReadNumberAsync(options.RoomTemperature, ct);
         var roomHumidity = ReadNumberAsync(options.RoomHumidity, ct);
@@ -164,7 +197,7 @@ public sealed class DashboardDataService
         var tomorrow = _meteo.GetForecast(DateTime.Today.AddDays(1));
         var days = forecastDays ? _cityForecast.GetDays(DateTime.Today) : null;
 
-        await Task.WhenAll(temperature, humidity, airQuality, voltage, alert, nextOff, nextOn, ups,
+        await Task.WhenAll(temperature, humidity, airQuality, voltage, alert, nextOff, nextOn, schedule, emergency, ups,
             roomTemperature, roomHumidity);
 
         var now = DateTimeOffset.Now;
@@ -174,11 +207,13 @@ public sealed class DashboardDataService
             Voltage: voltage.Result,
             NextOff: FutureTime(nextOff.Result, now),
             NextOn: FutureTime(nextOn.Result, now),
-            ScheduleKnown: nextOff.Result is not null || nextOn.Result is not null);
+            ScheduleKnown: nextOff.Result is not null || nextOn.Result is not null,
+            HasSchedule: HasSchedule(schedule.Result),
+            Emergency: IsOn(emergency.Result));
 
         return new DashboardData(
             Now: DateTime.Now,
-            PowerQueue: options.PowerQueue,
+            PowerQueue: PowerQueueText(schedule.Result ?? emergency.Result, options.PowerQueue),
             Temperature: temperature.Result,
             Humidity: humidity.Result,
             AirQuality: airQuality.Result,
@@ -331,6 +366,20 @@ public sealed class DashboardDataService
             return true;
         return null;
     }
+
+    // Svitlo.live gives "now_status" ("on", "off", "nosched", "unknown") and "today_48half" (48 half-hours).
+    // Without slots for today the schedule is empty: "nosched" or "unknown" and an empty list.
+    private static bool? HasSchedule(HaState? calendar)
+    {
+        if (calendar is null || calendar.Attributes is null)
+            return null;
+        var status = calendar.Text("now_status");
+        return status is "on" or "off" || calendar.Count("today_48half") > 0;
+    }
+
+    // "черга 1.1" from the attribute "queue" of Svitlo.live, else the text of the setting.
+    public static string PowerQueueText(HaState? state, string setting) =>
+        state?.Text("queue") is { Length: > 0 } queue ? $"черга {queue.Trim()}" : setting;
 
     private static bool IsOn(HaState? state) =>
         string.Equals(state?.State, "on", StringComparison.OrdinalIgnoreCase);

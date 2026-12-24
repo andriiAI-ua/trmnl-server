@@ -283,7 +283,7 @@ public sealed partial class DashboardRenderer
             }
         };
 
-    private static (PowerKind Kind, string Status, string Detail, string EventLabel, string EventValue) PowerTexts(
+    public static (PowerKind Kind, string Status, string Detail, string EventLabel, string EventValue) PowerTexts(
         PowerStatus power, DateTime now)
     {
         var (kind, status, detail) = PowerStatusTexts(power);
@@ -310,6 +310,9 @@ public sealed partial class DashboardRenderer
             (false, { } off, null) => ("За графіком світло є", Until(off.DateTime, now)),
             (null, { } off, var back) when back is null || off < back => (WithDay("Вимкнення", off.DateTime, now), OffWindow(off, back)),
             (null, _, { } on) => (WithDay("Увімкнення", on.DateTime, now), $"о {on:HH:mm}"),
+            // Svitlo.live has no schedule: during emergency outages, or when the source gives none.
+            _ when power.Emergency => ("Графік", "аварійні відключення"),
+            _ when power.HasSchedule == false => ("Графік", "немає"),
             _ => ("Графік", power.ScheduleKnown ? "без вимкнень" : "н/д")
         };
 
