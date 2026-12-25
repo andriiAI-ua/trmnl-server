@@ -267,18 +267,19 @@ public sealed partial class DashboardRenderer
 
     // The flat has power from the grid (DTEK) or from the generator. The power webhook tells about DTEK,
     // the UPS tells if the flat has power at all. Together they give the source.
+    // The card title says "Світло": the status does not repeat this word, as on the RLCD dashboard.
     private static (PowerKind Kind, string Status, string Detail) PowerStatusTexts(PowerStatus power) =>
         (power.DtekOn, power.FlatPowered) switch
         {
-            (_, false) => (PowerKind.Off, "Світла немає", "працює ДБЖ"),
-            (true, _) => (PowerKind.Dtek, "Світло є", "від ДТЕК"),
-            (false, true) => (PowerKind.Generator, "Генератор", "немає світла від ДТЕК"),
-            (false, null) => (PowerKind.Off, "Немає світла", "від ДТЕК"),
-            (null, true) => (PowerKind.Dtek, "Світло є", ""),
+            (_, false) => (PowerKind.Off, "немає", "працює ДБЖ"),
+            (true, _) => (PowerKind.Dtek, "від ДТЕК", ""),
+            (false, true) => (PowerKind.Generator, "від генератора", ""),
+            (false, null) => (PowerKind.Off, "немає", "від ДТЕК"),
+            (null, true) => (PowerKind.Dtek, "є", ""),
             _ => PowerOnBySchedule(power) switch
             {
-                true => (PowerKind.Dtek, "Світло є", "за графіком"),
-                false => (PowerKind.Off, "Світла немає", "за графіком"),
+                true => (PowerKind.Dtek, "є", "за графіком"),
+                false => (PowerKind.Off, "немає", "за графіком"),
                 _ => (PowerKind.Unknown, "н/д", "")
             }
         };
@@ -665,14 +666,15 @@ public sealed partial class DashboardRenderer
 
         Bolt(ctx, left, box.Top + 14, 14, 22, p.Ink);
         Text(ctx, "Світло", Bold(22), p.Ink, left + 20, box.Top + 34);
-        if (!string.IsNullOrWhiteSpace(v.PowerQueue))
-            Text(ctx, v.PowerQueue, Regular(20), p.CardMuted, right, box.Top + 34, HorizontalAlignment.Right);
 
-        Text(ctx, v.PowerStatus, Bold(28), PowerColor(v.PowerKind, p), left, box.Top + 70);
-        Text(ctx, v.PowerDetail, Regular(18), p.CardMuted, left, box.Top + 94);
+        Text(ctx, v.PowerStatus, Bold(28), PowerColor(v.PowerKind, p), left, box.Top + 66);
+        Text(ctx, v.PowerDetail, Regular(18), p.CardMuted, left, box.Top + 88);
 
-        Text(ctx, v.PowerEventLabel, Regular(18), p.CardMuted, left, box.Top + 124);
-        Text(ctx, v.PowerEventValue, FitBold(v.PowerEventValue, 32, right - left), p.Ink, left, box.Top + 160);
+        // The queue belongs to the schedule: put it on its own line above the next change.
+        // The two texts do not fit on one line ("Вимкнення завтра" and "черга 1.1").
+        Text(ctx, v.PowerQueue, Regular(18), p.CardMuted, left, box.Top + 115);
+        Text(ctx, v.PowerEventLabel, Regular(18), p.CardMuted, left, box.Top + 136);
+        Text(ctx, v.PowerEventValue, FitBold(v.PowerEventValue, 32, right - left), p.Ink, left, box.Top + 167);
 
         Text(ctx, "Напруга", Regular(20), p.CardMuted, left, box.Top + 198);
         Text(ctx, v.Voltage, Bold(22), p.Ink, right, box.Top + 198, HorizontalAlignment.Right);
@@ -857,15 +859,17 @@ public sealed partial class DashboardRenderer
 
         Bolt(ctx, left, box.Top + 7, 10, 16, p.Ink);
         Text(ctx, "Світло", Bold(15), p.Ink, left + 14, box.Top + 20);
-        if (!string.IsNullOrWhiteSpace(v.PowerQueue))
-            Text(ctx, v.PowerQueue, Regular(13), p.CardMuted, right, box.Top + 20, HorizontalAlignment.Right);
 
-        Text(ctx, v.PowerStatus, Bold(18), p.Ink, left, box.Top + 41);
-        Text(ctx, v.Voltage, small, p.CardMuted, right, box.Top + 41, HorizontalAlignment.Right);
-        Text(ctx, v.PowerDetail, Regular(13), p.CardMuted, left, box.Top + 57);
+        // The status and the voltage share one line: make the status smaller when they do not fit.
+        var voltWidth = TextMeasurer.MeasureAdvance(v.Voltage, new TextOptions(small)).Width + 6;
+        Text(ctx, v.PowerStatus, FitBold(v.PowerStatus, 18, right - left - voltWidth), p.Ink, left, box.Top + 39);
+        Text(ctx, v.Voltage, small, p.CardMuted, right, box.Top + 39, HorizontalAlignment.Right);
+        Text(ctx, v.PowerDetail, Regular(13), p.CardMuted, left, box.Top + 53);
 
-        Text(ctx, v.PowerEventLabel, Regular(13), p.CardMuted, left, box.Top + 78);
-        Text(ctx, v.PowerEventValue, FitBold(v.PowerEventValue, 24, right - left), p.Ink, left, box.Top + 105);
+        // The queue belongs to the schedule: put it on its own line above the next change.
+        Text(ctx, v.PowerQueue, Regular(13), p.CardMuted, left, box.Top + 72);
+        Text(ctx, v.PowerEventLabel, Regular(13), p.CardMuted, left, box.Top + 86);
+        Text(ctx, v.PowerEventValue, FitBold(v.PowerEventValue, 24, right - left), p.Ink, left, box.Top + 110);
     }
 
     // The width and the height are of the drawing area: the 400x300 screen, or the area of the 800x480 screens
